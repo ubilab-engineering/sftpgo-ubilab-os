@@ -161,12 +161,14 @@ func (c *Connection) handleFilewrite(request *sftp.Request) (sftp.WriterAtReader
 		return nil, c.GetPermissionDeniedError()
 	}
 
-	if ok, _ := c.User.IsFileAllowed(request.Filepath); !ok {
-		c.Log(logger.LevelWarn, "writing file %q is not allowed", request.Filepath)
+	datedPath := insertPrefixWithConf(request.Filepath, c.GetConnectionTime())
+
+	if ok, _ := c.User.IsFileAllowed(datedPath); !ok {
+		c.Log(logger.LevelWarn, "writing file %q is not allowed", datedPath)
 		return nil, c.GetPermissionDeniedError()
 	}
 
-	fs, p, err := c.GetFsAndResolvedPath(request.Filepath)
+	fs, p, err := c.GetFsAndResolvedPath(datedPath)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +183,7 @@ func (c *Connection) handleFilewrite(request *sftp.Request) (sftp.WriterAtReader
 		// read and write mode is only supported for local filesystem
 		errForRead = sftp.ErrSSHFxOpUnsupported
 	}
-	if !c.User.HasPerm(dataprovider.PermDownload, path.Dir(request.Filepath)) {
+	if !c.User.HasPerm(dataprovider.PermDownload, path.Dir(datedPath)) {
 		// we can try to read only for local fs here, see above.
 		// os.ErrPermission will become sftp.ErrSSHFxPermissionDenied when sent to
 		// the client
@@ -190,10 +192,10 @@ func (c *Connection) handleFilewrite(request *sftp.Request) (sftp.WriterAtReader
 
 	stat, statErr := fs.Lstat(p)
 	if (statErr == nil && stat.Mode()&os.ModeSymlink != 0) || fs.IsNotExist(statErr) {
-		if !c.User.HasPerm(dataprovider.PermUpload, path.Dir(request.Filepath)) {
+		if !c.User.HasPerm(dataprovider.PermUpload, path.Dir(datedPath)) {
 			return nil, sftp.ErrSSHFxPermissionDenied
 		}
-		return c.handleSFTPUploadToNewFile(fs, request.Pflags(), p, filePath, request.Filepath, errForRead)
+		return c.handleSFTPUploadToNewFile(fs, request.Pflags(), p, filePath, datedPath, errForRead)
 	}
 
 	if statErr != nil {
@@ -207,11 +209,11 @@ func (c *Connection) handleFilewrite(request *sftp.Request) (sftp.WriterAtReader
 		return nil, sftp.ErrSSHFxOpUnsupported
 	}
 
-	if !c.User.HasPerm(dataprovider.PermOverwrite, path.Dir(request.Filepath)) {
+	if !c.User.HasPerm(dataprovider.PermOverwrite, path.Dir(datedPath)) {
 		return nil, sftp.ErrSSHFxPermissionDenied
 	}
 
-	return c.handleSFTPUploadToExistingFile(fs, request.Pflags(), p, filePath, stat.Size(), request.Filepath, errForRead)
+	return c.handleSFTPUploadToExistingFile(fs, request.Pflags(), p, filePath, stat.Size(), datedPath, errForRead)
 }
 
 // Filecmd hander for basic SFTP system calls related to files, but not anything to do with reading
